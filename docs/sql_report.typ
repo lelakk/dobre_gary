@@ -105,8 +105,15 @@
 #let data = split-sql("/mock_data.sql")
 
 #let table-chunks = schema.filter(c => c.code.starts-with("CREATE TABLE"))
+#let view-chunks = schema.filter(c => c.code.contains("CREATE OR REPLACE VIEW"))
+#let db-chunks = schema.filter(c => c.code.starts-with("CREATE DATABASE") or c.code.starts-with("USE"))
 #let insert-chunks = data.filter(c => c.code.contains("INSERT INTO"))
+
+#let table-name(code) = code.find(regex("(?:TABLE|VIEW|INTO) `(\w+)`")).split("`").at(1)
+
 #let row-count(code) = code.split("\n").filter(l => l.trim().starts-with("(")).len()
+
+#let sql(code) = raw(code, lang: "sql", block: true)
 
 // ---------------------------------------------------------------------------
 // Strona tytułowa
@@ -152,3 +159,42 @@ mariadb -u root -p projekt < mock_data.sql
 ```
 
 Kolejność tabel w obu skryptach odpowiada zależnościom kluczy obcych – każda tabela jest tworzona (i wypełniana) dopiero po tabelach, do których się odwołuje.
+
+#pagebreak()
+
+// ---------------------------------------------------------------------------
+// 2. Schemat
+// ---------------------------------------------------------------------------
+
+= Definicja schematu (`schema.sql`)
+
+== Utworzenie bazy danych
+
+Baza danych korzysta z kodowania `utf8mb4` i porównywania `utf8mb4_unicode_520_ci`, dzięki czemu poprawnie przechowuje i sortuje polskie znaki diakrytyczne. Wszystkie tabele używają silnika *InnoDB*, który obsługuje transakcje oraz klucze obce.
+
+#sql(db-chunks.map(c => c.code).join("\n\n"))
+
+#for c in table-chunks {
+  let name = table-name(c.code)
+  [
+    == Tabela #raw(name)
+    #if c.title != none [
+      #text(style: "italic", fill: luma(70))[#c.title.replace(regex("^\d+\.\s*"), "")]
+    ]
+
+    #sql(c.code)
+  ]
+}
+
+#for c in view-chunks {
+  [
+    == Widok #raw(table-name(c.code))
+    #if c.title != none [
+      #text(style: "italic", fill: luma(70))[#c.title]
+    ]
+
+    Widok łączy katalog produktów ze stanami magazynowymi (`LEFT JOIN`), dzięki czemu produkty bez rekordu w `inventory` również są widoczne – ze stanem równym `0`. Kolumna `total_price` wylicza wartość zapasu jako iloczyn ceny katalogowej i liczby sztuk.
+
+    #sql(c.code)
+  ]
+}
