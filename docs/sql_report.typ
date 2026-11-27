@@ -198,3 +198,28 @@ Baza danych korzysta z kodowania `utf8mb4` i porównywania `utf8mb4_unicode_520_
     #sql(c.code)
   ]
 }
+
+#pagebreak()
+
+// ---------------------------------------------------------------------------
+// 3. Dane testowe
+// ---------------------------------------------------------------------------
+
+= Dane testowe (`mock_data.sql`)
+
+Dane testowe odwzorowują działanie sklepu w okresie od maja do października 2026 r. Obejmują drzewo kategorii, klientów z adresami w różnych województwach, katalog produktów kuchennych z ich stanami magazynowymi oraz zamówienia w każdym możliwym statusie – wraz z płatnościami (także oczekującymi i zwróconymi) i przesyłkami (także dzielonymi na kilka paczek).
+
+Identyfikatory są podawane jawnie, dzięki czemu powiązania między tabelami (np. `order_id`, `product_id`) są czytelne bezpośrednio w kodzie.
+
+#for c in insert-chunks {
+  let name = table-name(c.code)
+  let title = if c.title != none {
+    let t = c.title.replace(regex("^\d+\s*"), "")
+    upper(t.first()) + lower(t.slice(t.first().len()))
+  }
+  [
+    == #title (#raw(name))
+
+    #sql(c.code)
+  ]
+}
