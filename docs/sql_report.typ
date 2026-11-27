@@ -111,7 +111,40 @@
 
 #let table-name(code) = code.find(regex("(?:TABLE|VIEW|INTO) `(\w+)`")).split("`").at(1)
 
+// Statystyki wyznaczane z kodu CREATE TABLE.
+#let table-stats(code) = {
+  let lines = code.split("\n").map(l => l.trim())
+  (
+    columns: lines.filter(l => l.match(regex("^`\w+` [A-Z]")) != none).len(),
+    checks: code.matches(regex("CHECK \(")).len(),
+    indexes: code.matches(regex("(?:UNIQUE )?KEY `")).len(),
+    fks: code.matches(regex("REFERENCES `(\w+)`")).map(m => m.captures.first()).dedup(),
+    pk: {
+      let inline = lines.filter(l => l.contains("PRIMARY KEY") and not l.starts-with("PRIMARY KEY"))
+      if inline.len() > 0 {
+        (inline.first().split("`").at(1),)
+      } else {
+        let m = code.match(regex("PRIMARY KEY \(([^)]*)\)"))
+        m.captures.first().split(",").map(s => s.trim().trim("`"))
+      }
+    },
+  )
+}
+
 #let row-count(code) = code.split("\n").filter(l => l.trim().starts-with("(")).len()
+
+// Mała etykieta-metryka.
+#let chip(label, value) = box(
+  fill: accent.lighten(88%),
+  stroke: 0.4pt + accent.lighten(55%),
+  radius: 2pt,
+  inset: (x: 5pt, y: 3pt),
+  text(size: 8.5pt)[#text(fill: accent.darken(10%))[#label:] #value],
+)
+
+#let chips(..items) = {
+  items.pos().filter(i => i != none).join(h(4pt))
+}
 
 #let sql(code) = raw(code, lang: "sql", block: true)
 
@@ -160,6 +193,33 @@ mariadb -u root -p projekt < mock_data.sql
 
 Kolejność tabel w obu skryptach odpowiada zależnościom kluczy obcych – każda tabela jest tworzona (i wypełniana) dopiero po tabelach, do których się odwołuje.
 
+== Zestawienie tabel
+
+#{
+  let counts = (:)
+  for c in insert-chunks { counts.insert(table-name(c.code), row-count(c.code)) }
+  table(
+    columns: (auto, auto, auto, auto, auto, 1fr, auto),
+    align: (left, left, center, center, center, left, center),
+    table.header([\#], [Tabela], [Kolumny], [CHECK], [Indeksy], [Klucze obce do], [Rekordy]),
+    ..table-chunks.enumerate().map(((i, c)) => {
+      let name = table-name(c.code)
+      let s = table-stats(c.code)
+      (
+        [#(i + 1)],
+        raw(name),
+        [#s.columns],
+        [#s.checks],
+        [#s.indexes],
+        if s.fks.len() == 0 [–] else { s.fks.map(raw).join(", ") },
+        [#counts.at(name, default: 0)],
+      )
+    }).flatten(),
+  )
+}
+
+#text(size: 9pt, fill: luma(90))[Kolumna _Indeksy_ obejmuje indeksy jawnie zadeklarowane (`KEY` / `UNIQUE KEY`), bez indeksu klucza głównego.]
+
 #pagebreak()
 
 // ---------------------------------------------------------------------------
@@ -176,11 +236,20 @@ Baza danych korzysta z kodowania `utf8mb4` i porównywania `utf8mb4_unicode_520_
 
 #for c in table-chunks {
   let name = table-name(c.code)
+  let s = table-stats(c.code)
   [
     == Tabela #raw(name)
     #if c.title != none [
       #text(style: "italic", fill: luma(70))[#c.title.replace(regex("^\d+\.\s*"), "")]
     ]
+
+    #chips(
+      chip("Klucz główny", s.pk.map(raw).join(", ")),
+      chip("Kolumny", str(s.columns)),
+      chip("CHECK", str(s.checks)),
+      chip("Indeksy", str(s.indexes)),
+      if s.fks.len() > 0 { chip("FK", s.fks.map(raw).join(", ")) },
+    )
 
     #sql(c.code)
   ]
@@ -219,6 +288,8 @@ Identyfikatory są podawane jawnie, dzięki czemu powiązania między tabelami (
   }
   [
     == #title (#raw(name))
+
+    #chips(chip("Rekordy", str(row-count(c.code))))
 
     #sql(c.code)
   ]
