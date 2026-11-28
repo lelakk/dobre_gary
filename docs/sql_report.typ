@@ -131,7 +131,9 @@
   )
 }
 
-#let row-count(code) = code.split("\n").filter(l => l.trim().starts-with("(")).len()
+// Liczba krotek VALUES: każda zaczyna się od `(` na początku linii lub po przecinku
+// (w jednej linii może być kilka krotek, np. w `product_categories`).
+#let row-count(code) = code.matches(regex("(?m)(?:^|,\s*)\(")).len()
 
 // Mała etykieta-metryka.
 #let chip(label, value) = box(
