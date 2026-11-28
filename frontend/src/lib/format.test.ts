@@ -3,10 +3,14 @@ import type { Address } from '@/api/types'
 import {
   formatAddress,
   formatCount,
+  formatDate,
   formatDateTime,
+  formatInteger,
+  formatPercent,
   formatPrice,
   ORDER_FORMS,
   PRODUCT_FORMS,
+  RESULT_FORMS,
 } from './format'
 
 /** Intl uses (narrow) non-breaking spaces; normalize them so expectations stay readable. */
@@ -22,9 +26,30 @@ describe('formatPrice', () => {
   })
 })
 
+describe('formatInteger', () => {
+  it('formats whole numbers with Polish grouping', () => {
+    expect(normalizeSpaces(formatInteger(0))).toBe('0')
+    expect(normalizeSpaces(formatInteger(12500))).toBe('12 500')
+  })
+})
+
+describe('formatPercent', () => {
+  it('formats percentages on a 0-100 scale with up to one decimal place', () => {
+    expect(formatPercent(100)).toBe('100%')
+    expect(formatPercent(85.7)).toBe('85,7%')
+    expect(formatPercent(0)).toBe('0%')
+  })
+})
+
 describe('formatDateTime', () => {
   it('formats the stored date and time in Polish', () => {
     expect(normalizeSpaces(formatDateTime('2026-11-23T22:06:49'))).toBe('23 listopada 2026 22:06')
+  })
+})
+
+describe('formatDate', () => {
+  it('formats the stored date without the time', () => {
+    expect(normalizeSpaces(formatDate('2026-11-23T22:06:49'))).toBe('23 lis 2026')
   })
 })
 
@@ -68,5 +93,7 @@ describe('formatCount', () => {
 
   it('works for other nouns', () => {
     expect(formatCount(3, ORDER_FORMS)).toBe('3 zamówienia')
+    expect(formatCount(1, RESULT_FORMS)).toBe('1 wynik')
+    expect(formatCount(5, RESULT_FORMS)).toBe('5 wyników')
   })
 })

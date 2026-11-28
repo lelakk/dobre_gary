@@ -19,6 +19,10 @@ export const ORDER_STATUSES = [
 ] as const
 export type OrderStatus = (typeof ORDER_STATUSES)[number]
 
+export function isOrderStatus(value: string): value is OrderStatus {
+  return ORDER_STATUSES.includes(value as OrderStatus)
+}
+
 export const PAYMENT_METHODS = ['blik', 'credit_card', 'paypal', 'bank_transfer', 'stripe'] as const
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number]
 
@@ -39,11 +43,29 @@ export interface Product {
   createdAt: IsoDateTime
 }
 
+/** ProductRequest: body of POST /api/products and PUT /api/products/{id}. */
+export interface ProductRequest {
+  sku: string
+  name: string
+  brand: string
+  description: string | null
+  basePrice: Money
+  /** Stock written to the inventory table. */
+  quantity: number
+  categoryIds: number[]
+}
+
 /** CategoryResponse: a node of the category tree (parentId is null for top-level categories). */
 export interface Category {
   categoryId: number
   parentId: number | null
   parentName: string | null
+  name: string
+}
+
+/** CategoryRequest: body of POST /api/categories and PUT /api/categories/{id}. */
+export interface CategoryRequest {
+  parentId: number | null
   name: string
 }
 
@@ -57,6 +79,23 @@ export interface User {
   createdAt: IsoDateTime
 }
 
+/** CreateUserRequest: body of POST /api/users (the password is stored as a SHA-256 hash). */
+export interface CreateUserRequest {
+  email: string
+  password: string
+  firstName: string
+  lastName: string
+  phone: string | null
+}
+
+/** UpdateUserRequest: body of PUT /api/users/{id} (the password cannot be changed here). */
+export interface UpdateUserRequest {
+  email: string
+  firstName: string
+  lastName: string
+  phone: string | null
+}
+
 /** AddressResponse: an address owned by a user. */
 export interface Address {
   addressId: number
@@ -68,6 +107,16 @@ export interface Address {
   stateProvince: string
   postalCode: string
   createdAt: IsoDateTime
+}
+
+/** AddressRequest: body of POST/PUT /api/users/{userId}/addresses. */
+export interface AddressRequest {
+  recipientName: string
+  streetLine1: string
+  streetLine2: string | null
+  city: string
+  stateProvince: string
+  postalCode: string
 }
 
 /** OrderItemResponse */
@@ -103,6 +152,11 @@ export interface QuickOrderRequest {
   paymentMethod: PaymentMethod
 }
 
+/** UpdateOrderStatusRequest: body of PATCH /api/orders/{id}/status. */
+export interface UpdateOrderStatusRequest {
+  orderStatus: OrderStatus
+}
+
 /** ApiError: error body produced by GlobalExceptionHandler. */
 export interface ApiErrorResponse {
   timestamp: IsoDateTime
@@ -111,3 +165,25 @@ export interface ApiErrorResponse {
   message: string
   fieldErrors: Record<string, string>
 }
+
+/** Analytical reports exposed by ReportController plus the v_product_stock_summary SQL view. */
+export const REPORT_IDS = [
+  'vip-customers',
+  'sales-by-category',
+  'premium-products',
+  'stock-vs-sales',
+  'low-stock',
+  'monthly-revenue',
+  'multi-shipment-orders',
+  'payment-methods',
+  'category-tree',
+  'stock-summary',
+] as const
+export type ReportId = (typeof REPORT_IDS)[number]
+
+export function isReportId(value: string): value is ReportId {
+  return REPORT_IDS.includes(value as ReportId)
+}
+
+export type ReportCellValue = string | number | boolean | null | undefined
+export type ReportRow = Record<string, ReportCellValue>
