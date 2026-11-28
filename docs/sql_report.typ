@@ -148,6 +148,15 @@
 
 #let sql(code) = raw(code, lang: "sql", block: true)
 
+// Utrzymuje sekcję (nagłówek + kod) w całości na jednej stronie.
+// Sekcja wyższa niż strona (np. długa lista INSERT) jest dzielona normalnie,
+// bo inaczej wyszłaby poza dolny margines.
+#let keep-together(body) = layout(size => {
+  let page-body = 297mm - 2 * 2.2cm
+  let h = measure(block(width: size.width, body)).height
+  block(width: 100%, breakable: h > page-body, body)
+})
+
 // ---------------------------------------------------------------------------
 // Strona tytułowa
 // ---------------------------------------------------------------------------
@@ -237,7 +246,7 @@ Baza danych korzysta z kodowania `utf8mb4` i porównywania `utf8mb4_unicode_520_
 #for c in table-chunks {
   let name = table-name(c.code)
   let s = table-stats(c.code)
-  [
+  keep-together[
     == Tabela #raw(name)
     #if c.title != none [
       #text(style: "italic", fill: luma(70))[#c.title.replace(regex("^\d+\.\s*"), "")]
@@ -256,7 +265,7 @@ Baza danych korzysta z kodowania `utf8mb4` i porównywania `utf8mb4_unicode_520_
 }
 
 #for c in view-chunks {
-  [
+  keep-together[
     == Widok #raw(table-name(c.code))
     #if c.title != none [
       #text(style: "italic", fill: luma(70))[#c.title]
@@ -286,7 +295,7 @@ Identyfikatory są podawane jawnie, dzięki czemu powiązania między tabelami (
     let t = c.title.replace(regex("^\d+\s*"), "")
     upper(t.first()) + lower(t.slice(t.first().len()))
   }
-  [
+  keep-together[
     == #title (#raw(name))
 
     #chips(chip("Rekordy", str(row-count(c.code))))
