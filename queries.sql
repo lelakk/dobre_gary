@@ -217,12 +217,12 @@ END$$
 DELIMITER ;
 
 -- ============================================================================
--- CZĘŚĆ C: PROCEDURA SKŁADOWANA (STORED PROCEDURE)
+-- CZĘŚĆ C: PROCEDURY SKŁADOWANE (STORED PROCEDURES)
 -- ============================================================================
 
 DELIMITER $$
 
--- Procedura składania nowego zamówienia na artykuł kuchenny wraz z obsługą transakcyjną
+-- Procedura 1: Składanie nowego zamówienia na artykuł kuchenny wraz z obsługą transakcyjną
 CREATE PROCEDURE `sp_place_single_product_order`(
     IN p_user_id BIGINT UNSIGNED,
     IN p_shipping_address_id BIGINT UNSIGNED,
@@ -286,6 +286,99 @@ BEGIN
     COMMIT;
 END$$
 
+-- Procedura 2: Anulowanie zamówienia wraz ze zwrotem towaru na magazyn i aktualizacją płatności
+CREATE PROCEDURE `sp_cancel_order`(
+    IN p_order_id BIGINT UNSIGNED,
+    OUT p_restored_units INT UNSIGNED
+)
+BEGIN
+    DECLARE v_order_status ENUM('pending', 'paid', 'processing', 'shipped', 'delivered', 'cancelled');
+
+    -- Obsługa błędów SQL: wycofanie transakcji w razie jakiegokolwiek wyjątku
+    DECLARE EXIT HANDLER FOR SQLEXCEPTION
+    BEGIN
+        ROLLBACK;
+        RESIGNAL;
+    END;
+
+    START TRANSACTION;
+
+    SET p_restored_units = 0;
+
+    -- Pobranie i zablokowanie nagłówka zamówienia
+    SELECT `order_status` INTO v_order_status
+    FROM `orders`
+    WHERE `order_id` = p_order_id
+    FOR UPDATE;
+
+    IF v_order_status IS NULL THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'Błąd: Zamówienie nie istnieje.';
+    END IF;
+
+    IF v_order_status = 'cancelled' THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'Błąd: Zamówienie jest już anulowane.';
+    END IF;
+
+    IF v_order_status IN ('shipped', 'delivered') THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'Błąd: Nie można anulować wysłanego lub dostarczonego zamówienia.';
+    END IF;
+
+    -- Sprawdzenie, czy nie ma aktywnej lub dostarczonej przesyłki
+    IF EXISTS (
+        SELECT 1
+        FROM `shipments`
+        WHERE `order_id` = p_order_id
+          AND `shipment_status` IN ('in_transit', 'out_for_delivery', 'delivered')
+    ) THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'Błąd: Nie można anulować zamówienia z aktywną lub dostarczoną przesyłką.';
+    END IF;
+
+    -- 1. Usunięcie ewentualnych niewysłanych etykiet przewozowych
+    DELETE FROM `shipments`
+    WHERE `order_id` = p_order_id
+      AND `shipment_status` = 'label_created';
+
+    -- 2. Zablokowanie rekordów magazynowych i zliczenie zwracanych sztuk
+    SELECT COALESCE(SUM(oi.`quantity`), 0) INTO p_restored_units
+    FROM `order_items` oi
+    INNER JOIN `inventory` i ON oi.`product_id` = i.`product_id`
+    WHERE oi.`order_id` = p_order_id
+    FOR UPDATE;
+
+    -- 3. Przywrócenie stanów magazynowych
+    UPDATE `inventory` i
+    INNER JOIN `order_items` oi ON i.`product_id` = oi.`product_id`
+    SET i.`quantity` = i.`quantity` + oi.`quantity`
+    WHERE oi.`order_id` = p_order_id;
+
+    -- 4. Aktualizacja powiązanych płatności (zgodna z ograniczeniem chk_payments_paid_at)
+    UPDATE `payments`
+    SET
+        `payment_status` = CASE
+            WHEN `payment_status` = 'completed' THEN 'refunded'
+            WHEN `payment_status` = 'initiated' THEN 'failed'
+            ELSE `payment_status`
+        END,
+        `paid_at` = CASE
+            WHEN `payment_status` = 'completed' THEN COALESCE(`paid_at`, NOW())
+            WHEN `payment_status` = 'initiated' THEN NULL
+            ELSE `paid_at`
+        END
+    WHERE `order_id` = p_order_id
+      AND `payment_status` IN ('initiated', 'completed');
+
+    -- 5. Zmiana statusu zamówienia na anulowane
+    UPDATE `orders`
+    SET `order_status` = 'cancelled'
+    WHERE `order_id` = p_order_id;
+
+    COMMIT;
+END$$
+
 DELIMITER ;
 
 
@@ -327,3 +420,7 @@ START TRANSACTION;
     VALUES (5, 'InPost Paczkomaty', 'INP-20261014-5555', 'label_created');
 
 COMMIT;
+
+-- Scenariusz 4: Anulowanie zamówienia utworzonego w Scenariuszu 1 wraz ze zwrotem towaru na magazyn
+CALL `sp_cancel_order`(@utworzone_zamowienie, @zwrocone_sztuki);
+SELECT @utworzone_zamowienie AS anulowane_zamowienie, @zwrocone_sztuki AS przywrocone_sztuki;
